@@ -15,6 +15,7 @@ if TYPE_CHECKING:
     import matplotlib.artist
     import matplotlib.axes
     import matplotlib.colors
+    import matplotlib.figure
     import mpl_toolkits.mplot3d.art3d
 
 __all__ = [
@@ -1857,10 +1858,11 @@ def pcolormovie(
 
     if kwargs_pcolormesh is None:
         kwargs_pcolormesh = dict()
-    if kwargs_animation is None:
-        kwargs_animation = dict()
+    kwargs_animation = dict(kwargs_animation or {})
+    init_func = kwargs_animation.pop("init_func", None)
+    num_frames = shape[axis_time]
 
-    def func(frame: int):
+    def func(frame: int) -> None:
         index_frame = {axis_time: frame}
         for i in ax.ndindex():
             ax_i = ax[i].ndarray
@@ -1893,14 +1895,76 @@ def pcolormovie(
             **kwargs_pcolormesh,
         )
 
+    fig_root = fig.canvas.figure
+
+    def init() -> Any:
+        """
+        Draw the first frame and let the layout of the figure settle around it,
+        then call `init_func`, if it was given.
+        """
+        if num_frames > 0:
+            func(0)
+            _settle_layout(fig_root)
+        if init_func is not None:
+            return init_func()
+
     result = matplotlib.animation.FuncAnimation(
-        fig=fig,
+        fig=fig_root,
         func=func,
-        frames=shape[axis_time],
+        frames=num_frames,
+        init_func=init,
         **kwargs_animation,
     )
 
     return result
+
+
+def _settle_layout(
+    fig: "matplotlib.figure.Figure",
+) -> None:
+    """
+    Draw a figure until its layout engine, if it has one,
+    stops moving the axes.
+
+    A layout engine such as constrained layout moves the axes a little on
+    each of the first few draws,
+    which would make the first frames of an animation jump.
+    The engine is left on,
+    so it still lays out anything which changes from one frame to the next,
+    such as tick labels which grow.
+
+    Parameters
+    ----------
+    fig
+        The figure to lay out.
+    """
+    import matplotlib.layout_engine
+
+    engine = fig.get_layout_engine()
+    if engine is None or isinstance(engine, matplotlib.layout_engine.PlaceHolderLayoutEngine):
+        return
+
+    # The largest number of times to draw the figure.
+    num_draw_max = 20
+
+    # The largest move of the edges of any axes, as a fraction of the figure,
+    # from one draw to the next, at which the layout has stopped moving.
+    # It is so small because the engine stays on,
+    # so any move left over would carry into the frames.
+    tolerance = 1e-6
+
+    bounds_old = None
+    for _ in range(num_draw_max):
+        fig.draw_without_rendering()
+        bounds = np.array([ax.get_position().bounds for ax in fig.axes])
+        if bounds_old is not None:
+            if np.allclose(bounds, bounds_old, rtol=0, atol=tolerance):
+                break
+        bounds_old = bounds
+
+    # Drawing without rendering clears the canvas of a figure on screen,
+    # so ask for it to be drawn again.
+    fig.canvas.draw_idle()
 
 
 @_implements(na.plt.text)

@@ -2,9 +2,12 @@ import pytest
 import numpy as np
 import matplotlib.axes
 import matplotlib.animation
+import matplotlib.cm
 import matplotlib.collections
 import matplotlib.colors
+import matplotlib.figure
 import matplotlib.image
+import matplotlib.layout_engine
 import matplotlib.lines
 import matplotlib.patches
 import matplotlib.text
@@ -842,6 +845,206 @@ def test_pcolormovie(
     )
     assert isinstance(result, matplotlib.animation.FuncAnimation)
     assert isinstance(result.to_jshtml(), str)
+
+
+class _WriterBounds(matplotlib.animation.AbstractMovieWriter):
+    """
+    A movie writer which records where the axes of the figure are in each
+    frame, and the extent of everything drawn, instead of saving the frame.
+    """
+
+    def setup(
+        self,
+        fig: matplotlib.figure.Figure,
+        outfile: str,
+        dpi: None | float = None,
+    ) -> None:
+        """Start a new list of the frames."""
+        super().setup(fig, outfile, dpi=dpi)
+        self.bounds = []
+        self.extents = []
+
+    def grab_frame(self, **savefig_kwargs: object) -> None:
+        """Draw the frame and record where the axes are and what it covers."""
+        self.fig.draw_without_rendering()
+        renderer = self.fig.canvas.get_renderer()
+        self.bounds.append(_bounds(self.fig))
+        self.extents.append(self.fig.get_tightbbox(renderer).bounds)
+
+    def finish(self) -> None:
+        """Nothing to save."""
+
+
+def _bounds(fig: matplotlib.figure.Figure) -> np.ndarray:
+    """Where each axes of a figure is, as fractions of the figure."""
+    return np.array([ax.get_position().bounds for ax in fig.axes])
+
+
+def _movie(
+    num_t: int = 3,
+) -> tuple[na.AbstractScalar, na.AbstractScalar, na.AbstractScalar, na.AbstractScalar]:
+    """The times, coordinates and data of a random movie."""
+    t = na.linspace(-1, 1, axis="t", num=num_t) * u.s
+    x = na.linspace(-155, 155, axis="x", num=_num_x) * u.arcsec
+    y = na.linspace(-154, 166, axis="y", num=_num_y) * u.arcsec
+    C = na.random.uniform(-1, 1, shape_random=dict(t=num_t, x=_num_x, y=_num_y))
+    return t, x, y, C
+
+
+def _assert_still(writer: _WriterBounds) -> None:
+    """Assert that the axes are in the same place in every frame."""
+    for bounds in writer.bounds:
+        assert np.allclose(bounds, writer.bounds[0], rtol=0, atol=1e-6)
+
+
+def _assert_inside(writer: _WriterBounds) -> None:
+    """Assert that nothing in any frame is drawn past the edges of the figure."""
+    width, height = writer.fig.get_size_inches()
+    for x0, y0, w, h in writer.extents:
+        assert x0 >= 0
+        assert y0 >= 0
+        assert x0 + w <= width
+        assert y0 + h <= height
+
+
+@pytest.mark.parametrize(
+    argnames="layout",
+    argvalues=[
+        "constrained",
+        "compressed",
+        "tight",
+        None,
+    ],
+)
+def test_pcolormovie_still(layout: None | str) -> None:
+    t, x, y, C = _movie(num_t=4)
+    fig, ax = plt.subplots(figsize=(5.5, 6.2), layout=layout)
+    ax.set_aspect("equal")
+    ax.set_xlabel("x")
+    ax.set_ylabel("y")
+    fig.colorbar(
+        matplotlib.cm.ScalarMappable(),
+        ax=ax,
+        location="top",
+        label="colorbar",
+    )
+    ani = na.plt.pcolormovie(t, x, y, C=C, axis_time="t", ax=ax)
+    writer = _WriterBounds()
+    ani.save("unused", writer=writer)
+    plt.close(fig)
+    assert len(writer.bounds) == t.shape["t"]
+    _assert_still(writer)
+    if layout is not None:
+        _assert_inside(writer)
+
+
+@pytest.mark.parametrize(
+    argnames="layout",
+    argvalues=[
+        "constrained",
+        "tight",
+    ],
+)
+def test_pcolormovie_growing_labels(layout: str) -> None:
+    t, x, y, C = _movie(num_t=4)
+    scale = 10 ** (t / u.s + 1)
+    fig, ax = plt.subplots(figsize=(4, 3), layout=layout)
+    ani = na.plt.pcolormovie(t, x * scale, y * scale, C=C, axis_time="t", ax=ax)
+    writer = _WriterBounds()
+    ani.save("unused", writer=writer)
+    plt.close(fig)
+    assert len(writer.bounds) == t.shape["t"]
+    _assert_inside(writer)
+
+
+def test_pcolormovie_init_func() -> None:
+    t, x, y, C = _movie()
+    fig, ax = plt.subplots(constrained_layout=True)
+    ax.set_aspect("equal")
+    called = []
+
+    def init_func() -> list:
+        """
+        Record how many meshes are on the axes,
+        where the axes are,
+        and the layout engine of the figure, when called.
+        """
+        called.append((len(ax.collections), _bounds(fig), fig.get_layout_engine()))
+        return []
+
+    ani = na.plt.pcolormovie(
+        t, x, y,
+        C=C,
+        axis_time="t",
+        ax=ax,
+        kwargs_animation=dict(init_func=init_func),
+    )
+    writer = _WriterBounds()
+    ani.save("unused", writer=writer)
+    plt.close(fig)
+    assert len(called) == 1
+    num_meshes, bounds, engine = called[0]
+    assert num_meshes == 1
+    assert np.allclose(bounds, writer.bounds[0], rtol=0, atol=1e-6)
+    assert isinstance(engine, matplotlib.layout_engine.ConstrainedLayoutEngine)
+
+
+def test_pcolormovie_no_frames() -> None:
+    t, x, y, C = _movie(num_t=0)
+    fig, ax = plt.subplots(constrained_layout=True)
+    ani = na.plt.pcolormovie(t, x, y, C=C, axis_time="t", ax=ax)
+    writer = _WriterBounds()
+    ani.save("unused", writer=writer)
+    plt.close(fig)
+    assert len(writer.bounds) == 0
+
+
+def test_pcolormovie_subfigure() -> None:
+    t, x, y, C = _movie()
+    fig = plt.figure(layout="constrained")
+    subfigs = fig.subfigures(nrows=1, ncols=2)
+    ax = subfigs[0].subplots()
+    ax.set_aspect("equal")
+    subfigs[1].subplots()
+    ani = na.plt.pcolormovie(t, x, y, C=C, axis_time="t", ax=ax)
+    writer = _WriterBounds()
+    ani.save("unused", writer=writer)
+    plt.close(fig)
+    assert len(writer.bounds) == t.shape["t"]
+    _assert_still(writer)
+    _assert_inside(writer)
+
+
+def test_rgbmovie_still() -> None:
+    t, x, y, _ = _movie()
+    w = na.linspace(-1, 1, axis="w", num=_num_w) * u.mm
+    C = na.random.uniform(
+        low=-1,
+        high=1,
+        shape_random=dict(t=t.shape["t"], w=_num_w, x=_num_x, y=_num_y),
+    )
+    fig, ax = plt.subplots(
+        ncols=2,
+        gridspec_kw=dict(width_ratios=[0.9, 0.1]),
+        constrained_layout=True,
+    )
+    ax[0].set_aspect("equal")
+    ani, colorbar = na.plt.rgbmovie(
+        t, w, x, y,
+        C=C,
+        axis_time="t",
+        axis_wavelength="w",
+        ax=ax[0],
+    )
+    na.plt.pcolormesh(C=colorbar, axis_rgb="w", ax=ax[1])
+    ax[1].yaxis.tick_right()
+    ax[1].yaxis.set_label_position("right")
+    writer = _WriterBounds()
+    ani.save("unused", writer=writer)
+    plt.close(fig)
+    assert len(writer.bounds) == t.shape["t"]
+    _assert_still(writer)
+    _assert_inside(writer)
 
 
 @pytest.mark.parametrize(

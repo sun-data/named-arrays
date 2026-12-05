@@ -1285,6 +1285,14 @@ def pcolormovie(
     Animate a sequence of images using :class:`matplotlib.animation.FuncAnimation`
     and repeated calls to :func:`pcolormesh`.
 
+    A layout engine, such as constrained layout,
+    moves the axes a little on each of the first few draws of a figure.
+    So that the first frames do not jump,
+    when the animation is first drawn, as by
+    :meth:`~matplotlib.animation.Animation.to_jshtml` or
+    :meth:`~matplotlib.animation.Animation.save`,
+    the figure is drawn with the first frame until the axes stop moving.
+
     Parameters
     ----------
     TXY
@@ -1324,6 +1332,8 @@ def pcolormovie(
     kwargs_animation
         Additional keyword arguments accepted by
         :class:`matplotlib.animation.FuncAnimation`.
+        An ``init_func`` among them is called after the first frame is drawn
+        and the axes stop moving.
 
     Examples
     --------
@@ -1491,6 +1501,8 @@ def rgbmovie(
     kwargs_animation
         Additional keyword arguments accepted by
         :class:`matplotlib.animation.FuncAnimation`.
+        An ``init_func`` among them is called as :func:`pcolormovie` calls it,
+        after the first frame is drawn and the axes stop moving.
 
     Examples
     --------
