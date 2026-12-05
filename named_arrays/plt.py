@@ -1285,6 +1285,18 @@ def pcolormovie(
     Animate a sequence of images using :class:`matplotlib.animation.FuncAnimation`
     and repeated calls to :func:`pcolormesh`.
 
+    When the animation is first drawn, as by
+    :meth:`~matplotlib.animation.Animation.to_jshtml` or
+    :meth:`~matplotlib.animation.Animation.save`,
+    the first frame is drawn,
+    the layout engine of the figure, if it has one,
+    such as constrained layout,
+    lays the figure out until the axes stop moving,
+    and the engine is then turned off,
+    so that the axes stay in the same place in every frame.
+    So draw anything else on the figure, such as a colorbar,
+    before the animation is drawn.
+
     Parameters
     ----------
     TXY
@@ -1324,6 +1336,8 @@ def pcolormovie(
     kwargs_animation
         Additional keyword arguments accepted by
         :class:`matplotlib.animation.FuncAnimation`.
+        An ``init_func`` among them is called after the first frame is drawn
+        and the layout of the figure is fixed.
 
     Examples
     --------
@@ -1442,6 +1456,11 @@ def rgbmovie(
 
     This allows us to plot 4D cubes, with the third dimension being represented
     by color, using a :func:`pcolormovie`-like interface.
+
+    The layout of the figure is fixed when the animation is first drawn,
+    as :func:`pcolormovie` fixes it,
+    so draw anything else on the figure, such as the colorbar,
+    before the animation is drawn.
 
     Parameters
     ----------

@@ -2,9 +2,12 @@ import pytest
 import numpy as np
 import matplotlib.axes
 import matplotlib.animation
+import matplotlib.cm
 import matplotlib.collections
 import matplotlib.colors
+import matplotlib.figure
 import matplotlib.image
+import matplotlib.layout_engine
 import matplotlib.lines
 import matplotlib.patches
 import matplotlib.text
@@ -842,6 +845,100 @@ def test_pcolormovie(
     )
     assert isinstance(result, matplotlib.animation.FuncAnimation)
     assert isinstance(result.to_jshtml(), str)
+
+
+class _WriterBounds(matplotlib.animation.AbstractMovieWriter):
+    """
+    A movie writer which records where the axes of the figure are in each
+    frame, and the extent of everything drawn, instead of saving the frame.
+    """
+
+    def setup(
+        self,
+        fig: matplotlib.figure.Figure,
+        outfile: str,
+        dpi: None | float = None,
+    ) -> None:
+        """Start a new list of the frames."""
+        super().setup(fig, outfile, dpi=dpi)
+        self.bounds = []
+        self.extents = []
+
+    def grab_frame(self, **savefig_kwargs: object) -> None:
+        """Draw the frame and record where the axes are."""
+        self.fig.draw_without_rendering()
+        renderer = self.fig.canvas.get_renderer()
+        self.bounds.append([ax.get_position().bounds for ax in self.fig.axes])
+        self.extents.append(self.fig.get_tightbbox(renderer).bounds)
+
+    def finish(self) -> None:
+        """Nothing to save."""
+
+
+@pytest.mark.parametrize(
+    argnames="layout",
+    argvalues=[
+        "constrained",
+        "compressed",
+        "tight",
+        None,
+    ],
+)
+def test_pcolormovie_still(layout: None | str) -> None:
+    t = na.linspace(-1, 1, axis="t", num=4) * u.s
+    x = na.linspace(-155, 155, axis="x", num=_num_x) * u.arcsec
+    y = na.linspace(-154, 166, axis="y", num=_num_y) * u.arcsec
+    C = na.random.uniform(-1, 1, shape_random=dict(t=4, x=_num_x, y=_num_y))
+    fig, ax = plt.subplots(figsize=(5.5, 6.2), layout=layout)
+    ax.set_aspect("equal")
+    ax.set_xlabel("x")
+    ax.set_ylabel("y")
+    fig.colorbar(
+        matplotlib.cm.ScalarMappable(),
+        ax=ax,
+        location="top",
+        label="colorbar",
+    )
+    ani = na.plt.pcolormovie(t, x, y, C=C, axis_time="t", ax=ax)
+    writer = _WriterBounds()
+    ani.save("unused", writer=writer)
+    plt.close(fig)
+    assert len(writer.bounds) == t.shape["t"]
+    for bounds in writer.bounds:
+        assert bounds == writer.bounds[0]
+    if layout is not None:
+        size = fig.get_size_inches() * fig.dpi
+        for x0, y0, width, height in writer.extents:
+            assert x0 >= 0
+            assert y0 >= 0
+            assert x0 + width <= size[0]
+            assert y0 + height <= size[1]
+
+
+def test_pcolormovie_init_func() -> None:
+    t = na.linspace(-1, 1, axis="t", num=3) * u.s
+    x = na.linspace(-2, 2, axis="x", num=_num_x)
+    y = na.linspace(-1, 1, axis="y", num=_num_y)
+    C = na.random.uniform(-1, 1, shape_random=dict(t=3, x=_num_x, y=_num_y))
+    fig, ax = plt.subplots(constrained_layout=True)
+    called = []
+
+    def init_func() -> list:
+        """Record that it was called after the layout was fixed."""
+        called.append(fig.get_layout_engine())
+        return []
+
+    ani = na.plt.pcolormovie(
+        t, x, y,
+        C=C,
+        axis_time="t",
+        ax=ax,
+        kwargs_animation=dict(init_func=init_func),
+    )
+    ani.save("unused", writer=_WriterBounds())
+    plt.close(fig)
+    assert len(called) == 1
+    assert isinstance(called[0], matplotlib.layout_engine.PlaceHolderLayoutEngine)
 
 
 @pytest.mark.parametrize(
