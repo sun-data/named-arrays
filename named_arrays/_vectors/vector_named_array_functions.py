@@ -957,6 +957,31 @@ def ndfilter(
     return result
 
 
+def _shape_averaged(
+    shape: dict[str, int],
+    axis_average: None | str,
+) -> dict[str, int]:
+    """
+    The orthogonal axes of a grid once its weights are averaged along one of
+    them, which has one fewer interval than it has edges.
+
+    Parameters
+    ----------
+    shape
+        The orthogonal axes of the input grid.
+    axis_average
+        The axis to average along, if any.
+    """
+    if axis_average is None:
+        return shape
+    if axis_average not in shape:
+        raise ValueError(
+            f"`axis_average`, {axis_average!r}, should be an axis of the input "
+            f"grid which is not resampled, which are {tuple(shape)}"
+        )
+    return shape | {axis_average: shape[axis_average] - 1}
+
+
 @_implements(na.regridding.weights)
 def regridding_weights(
     coordinates_input: na.AbstractVectorArray,
@@ -969,6 +994,7 @@ def regridding_weights(
     perturb: None | bool = None,
     seed: "None | int | np.random.Generator" = na.regridding._seed_default,
     device: None | str = None,
+    axis_average: None | str = None,
 ) -> tuple[na.AbstractScalar, dict[str, int], dict[str, int]]:
 
     import regridding
@@ -1028,11 +1054,14 @@ def regridding_weights(
     }
 
     shape_orthogonal = na.broadcast_shapes(
-        shape_orthogonal_input,
+        _shape_averaged(shape_orthogonal_input, axis_average),
         shape_orthogonal_output,
     )
 
-    shape_input = na.broadcast_shapes(shape_orthogonal, shape_input)
+    # along the axis which is averaged, the input grid has the edges of the
+    # intervals, and everything else has the intervals
+    edges = {a: shape_input[a] for a in shape_input if a == axis_average}
+    shape_input = na.broadcast_shapes(shape_orthogonal | edges, shape_input)
     shape_output = na.broadcast_shapes(shape_orthogonal, shape_output)
 
     coordinates_input = coordinates_input.broadcast_to(shape_input)
@@ -1046,6 +1075,8 @@ def regridding_weights(
 
     axis_input = tuple(tuple(shape_input).index(a) for a in axis_input)
     axis_output = tuple(tuple(shape_output).index(a) for a in axis_output)
+    if axis_average is not None:
+        axis_average = tuple(shape_input).index(axis_average)
 
     if weights_input is not None:
         weights_input = weights_input.ndarray_aligned(shape_input)
@@ -1061,6 +1092,7 @@ def regridding_weights(
         perturb=perturb,
         seed=seed,
         device=device,
+        axis_average=axis_average,
     )
 
     result = na.ScalarArray(result, tuple(shape_orthogonal))
@@ -1104,6 +1136,7 @@ def regridding_transpose_weights_conservative(
     axis_input: None | str | Sequence[str] = None,
     axis_output: None | str | Sequence[str] = None,
     weights_input: None | na.AbstractScalar = None,
+    axis_average: None | str = None,
 ) -> tuple[na.AbstractScalar, dict[str, int], dict[str, int]]:
 
     import regridding
@@ -1167,12 +1200,15 @@ def regridding_transpose_weights_conservative(
     }
 
     shape_orthogonal = na.broadcast_shapes(
-        shape_orthogonal_input,
+        _shape_averaged(shape_orthogonal_input, axis_average),
         shape_orthogonal_output,
         weights.shape
     )
 
-    shape_input = na.broadcast_shapes(shape_orthogonal, shape_input)
+    # along the axis which is averaged, the input grid has the edges of the
+    # intervals, and everything else has the intervals
+    edges = {a: shape_input[a] for a in shape_input if a == axis_average}
+    shape_input = na.broadcast_shapes(shape_orthogonal | edges, shape_input)
     shape_output = na.broadcast_shapes(shape_orthogonal, shape_output)
 
     weights = weights.broadcast_to(shape_orthogonal)
@@ -1190,6 +1226,8 @@ def regridding_transpose_weights_conservative(
 
     axis_input = tuple(tuple(shape_input).index(a) for a in axis_input)
     axis_output = tuple(tuple(shape_output).index(a) for a in axis_output)
+    if axis_average is not None:
+        axis_average = tuple(shape_input).index(axis_average)
 
     if weights_input is not None:
         weights_input = weights_input.ndarray_aligned(shape_input)
@@ -1201,6 +1239,7 @@ def regridding_transpose_weights_conservative(
         axis_input=axis_input,
         axis_output=axis_output,
         weights_input=weights_input,
+        axis_average=axis_average,
     )
 
     result = na.ScalarArray(result, tuple(shape_orthogonal))

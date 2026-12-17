@@ -36,6 +36,7 @@ def regrid(
     bounds: Literal["extrapolate", "nan", "raise"] = "extrapolate",
     perturb: None | bool = None,
     seed: None | int | np.random.Generator = _seed_default,
+    axis_average: None | str = None,
 ) -> na.AbstractScalarArray:
     """
     Regrid an array of values defined on a logically-rectangular curvilinear
@@ -91,6 +92,11 @@ def regrid(
         grids return identical results.
         If :obj:`None`, the generator is seeded from fresh entropy,
         and each call draws an independent perturbation.
+    axis_average
+        An axis of the input grid to average over, for a grid which moves.
+        The grid has the edges of the intervals to average over along this
+        axis, so it has one more element along it than `values_input` does.
+        See :func:`weights`.
 
     Examples
     --------
@@ -159,6 +165,7 @@ def regrid(
         bounds=bounds,
         perturb=perturb,
         seed=seed,
+        axis_average=axis_average,
     )
 
     result = regrid_from_weights(
@@ -182,6 +189,7 @@ def weights(
     perturb: None | bool = None,
     seed: None | int | np.random.Generator = _seed_default,
     device: None | str = None,
+    axis_average: None | str = None,
 ) -> tuple[na.AbstractScalar, dict[str, int], dict[str, int]]:
     """
     Save the results of a regridding operation as a sequence of weights,
@@ -249,6 +257,20 @@ def weights(
         the host; ``"cuda"`` builds them on the GPU and leaves the weight
         values there, so that :func:`regrid_from_weights` can apply them
         without a round trip.
+    axis_average
+        A logical axis of the input grid to average the weights along, for a
+        grid which moves, such as the cells of a scene dispersed across a
+        detector while the wavelength changes over a wavelength bin.
+        If :obj:`None` (the default), the weights are not averaged.
+
+        The grid has the edges of the intervals to average over along this
+        axis, so it has one more element along it than the weights do.
+        If the output grid has this axis, it has one element for each
+        interval.
+
+        This needs the ``conservative`` method, two resampled axes, and the
+        output grid to be a uniform, axis-aligned lattice.
+        See :func:`regridding.weights` for the details.
 
     See Also
     --------
@@ -269,6 +291,7 @@ def weights(
         perturb=perturb,
         seed=seed,
         device=device,
+        axis_average=axis_average,
     )
 
 
@@ -332,6 +355,7 @@ def transpose_weights_conservative(
     axis_input: None | str | Sequence[str] = None,
     axis_output: None | str | Sequence[str] = None,
     weights_input: None | na.AbstractScalar = None,
+    axis_average: None | str = None,
 ) -> tuple[na.AbstractScalar, dict[str, int], dict[str, int]]:
     """
     Transpose weight matrix and normalize to be conservative.
@@ -365,6 +389,11 @@ def transpose_weights_conservative(
         factor of ``1 / weights_input``) so that regridding a
         forward-transformed array with the transposed weights recovers the
         original input values.
+    axis_average
+        The logical axis of the input grid which :func:`weights` averaged the
+        weights along, if any.
+        `coordinates_input` should then be the grid given to it, with the
+        edges of the intervals along this axis.
 
     Examples
     --------
@@ -448,6 +477,7 @@ def transpose_weights_conservative(
         axis_input=axis_input,
         axis_output=axis_output,
         weights_input=weights_input,
+        axis_average=axis_average,
     )
 
 

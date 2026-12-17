@@ -2646,6 +2646,7 @@ def regridding_weights(
     perturb: None | bool = None,
     seed: "None | int | np.random.Generator" = na.regridding._seed_default,
     device: None | str = None,
+    axis_average: None | str = None,
 ) -> tuple[na.AbstractScalar, dict[str, int], dict[str, int]]:
 
     if not isinstance(coordinates_output, na.AbstractVectorArray):
@@ -2665,6 +2666,7 @@ def regridding_weights(
         perturb=perturb,
         seed=seed,
         device=device,
+        axis_average=axis_average,
     )
 
 
@@ -2769,6 +2771,7 @@ def regridding_transpose_weights_conservative(
     axis_input: None | str | Sequence[str] = None,
     axis_output: None | str | Sequence[str] = None,
     weights_input: None | na.AbstractScalar = None,
+    axis_average: None | str = None,
 ) -> tuple[na.AbstractScalar, dict[str, int], dict[str, int]]:
 
     if not isinstance(coordinates_output, na.AbstractVectorArray):
@@ -2788,6 +2791,7 @@ def regridding_transpose_weights_conservative(
         axis_input=axis_input,
         axis_output=axis_output,
         weights_input=weights_input,
+        axis_average=axis_average,
     )
 
 
