@@ -86,6 +86,44 @@ class AbstractTestAbstractSpectralPositionalVectorArray(
         # order in which they are given does not matter
         assert np.all(result == array.volume_cell(tuple(reversed(axis))))
 
+    def test_volume_cell_stored_order(
+        self, array: na.AbstractSpectralPositionalVectorArray
+    ):
+        axis = tuple(na.shape(array))
+        expected = array.volume_cell(axis)
+
+        # the same grid, with the arrays of its position stored along their
+        # axes in the opposite order
+        array = array.explicit
+        position = array.position
+        shape = dict(reversed(na.shape(position).items()))
+        array_stored = na.SpectralPositionalVectorArray(
+            wavelength=array.wavelength,
+            position=na.Cartesian2dVectorArray(
+                x=na.broadcast_to(position.x, shape),
+                y=na.broadcast_to(position.y, shape),
+            ),
+        )
+        assert tuple(na.shape(array_stored.position)) == tuple(shape)
+
+        assert np.allclose(array_stored.volume_cell(axis), expected)
+
+    @pytest.mark.parametrize("axis_reversed", ["x", "y", "z"])
+    def test_volume_cell_reversed(
+        self,
+        array: na.AbstractSpectralPositionalVectorArray,
+        axis_reversed: str,
+    ):
+        axis = tuple(na.shape(array))
+        expected = array.volume_cell(axis)
+
+        # the same grid, with its wavelength or its position running the other
+        # way along one of its axes
+        reverse = {axis_reversed: slice(None, None, -1)}
+        result = array.explicit[reverse].volume_cell(axis)
+
+        assert np.allclose(result, expected[reverse])
+
     def test_spectral_positional(
         self, array: na.AbstractSpectralPositionalVectorArray
     ):

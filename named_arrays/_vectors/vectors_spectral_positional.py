@@ -1,6 +1,7 @@
 from __future__ import annotations
 from typing import Type, TypeVar, Sequence
 import dataclasses
+import numpy as np
 import named_arrays as na
 
 __all__ = [
@@ -59,6 +60,12 @@ class AbstractSpectralPositionalVectorArray(
         The wavelength and position axes are determined from `axis` by which
         component of this array they belong to, so their order does not matter.
 
+        The volume is positive whichever way round the grid is: whichever of
+        the two position axes the arrays are stored along first, and whether
+        the wavelength and the position increase or decrease along their axes.
+        The area which :meth:`Cartesian2dVectorArray.volume_cell` gives has a
+        sign instead, set by the order its two axes are given in.
+
         Parameters
         ----------
         axis
@@ -89,7 +96,10 @@ class AbstractSpectralPositionalVectorArray(
             if a in na.shape(volume_position):
                 volume_position = volume_position.cell_centers(a)
 
-        return volume_wavelength * volume_position
+        # The area has the sign of the order which the position axes are
+        # stored in, since that is the order they were given in above, so the
+        # same grid stored the other way round would have the opposite sign.
+        return np.abs(volume_wavelength * volume_position)
 
 
 @dataclasses.dataclass(eq=False, repr=False)
