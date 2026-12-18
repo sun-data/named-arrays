@@ -198,6 +198,74 @@ class AbstractTestAbstractSpectralPositionalVectorArray(
             pass
 
 
+@pytest.mark.parametrize(
+    argnames="wavelength",
+    argvalues=[
+        na.linspace(500, 600, axis="w", num=3) * u.nm,
+        na.ScalarLinearSpace(500 * u.nm, 600 * u.nm, axis="w", num=3),
+    ],
+)
+@pytest.mark.parametrize("descending", [False, True])
+def test_volume_cell_linear_space(
+    wavelength: na.AbstractScalar,
+    descending: bool,
+):
+    # a grid whose position is a linear space, which has one area for all of
+    # its cells, so that the volume does not have the axes of the position,
+    # and has no axes at all if the wavelength is a linear space as well
+    start, stop = 0 * u.mm, 4 * u.mm
+    if descending:
+        start, stop = stop, start
+    array = na.SpectralPositionalVectorArray(
+        wavelength=wavelength,
+        position=na.Cartesian2dVectorLinearSpace(
+            start=na.Cartesian2dVectorArray(start, 0 * u.mm),
+            stop=na.Cartesian2dVectorArray(stop, 2 * u.mm),
+            axis=na.Cartesian2dVectorArray("x", "y"),
+            num=na.Cartesian2dVectorArray(5, 3),
+        ),
+    )
+
+    result = array.volume_cell(("w", "x", "y"))
+
+    assert "x" not in na.shape(result)
+    assert np.allclose(result, 50 * u.nm * u.mm**2)
+
+
+@pytest.mark.parametrize("y_first", [False, True])
+@pytest.mark.parametrize("axis_reversed", [None, "w", "x", "y"])
+def test_volume_cell_folded(y_first: bool, axis_reversed: None | str):
+    # a grid whose position steps backward along "x" for one cell, stored
+    # with either of its position axes first
+    x = na.ScalarArray(np.array([0, 1, 2, 1.5, 3, 4]), axes="x") * u.mm
+    y = na.linspace(0, 2, axis="y", num=3) * u.mm
+    shape = dict(y=3, x=6) if y_first else dict(x=6, y=3)
+    array = na.SpectralPositionalVectorArray(
+        wavelength=na.linspace(500, 600, axis="w", num=3) * u.nm,
+        position=na.Cartesian2dVectorArray(
+            x=na.broadcast_to(x, shape),
+            y=na.broadcast_to(y, shape),
+        ),
+    )
+    assert tuple(na.shape(array.position)) == tuple(shape)
+
+    # the volume of the voxels along "x", which is negative where the grid is
+    # folded back, so that the total is the volume which the grid covers
+    expected = na.ScalarArray(np.array([50, 50, -25, 75, 50]), axes="x")
+    expected = expected * u.nm * u.mm**2
+
+    # the same grid, running the other way along one of its axes
+    if axis_reversed is not None:
+        reverse = {axis_reversed: slice(None, None, -1)}
+        array = array[reverse]
+        expected = expected[reverse]
+
+    result = array.volume_cell(("w", "x", "y"))
+
+    assert np.allclose(result, expected)
+    assert np.allclose(result.sum(), 100 * u.nm * 4 * u.mm * 2 * u.mm)
+
+
 @pytest.mark.parametrize("array", _spectral_positional_arrays())
 class TestSpectralPositionalVectorArray(
     AbstractTestAbstractSpectralPositionalVectorArray,
