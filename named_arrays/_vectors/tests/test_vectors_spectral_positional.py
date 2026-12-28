@@ -266,6 +266,39 @@ def test_volume_cell_folded(y_first: bool, axis_reversed: None | str):
     assert np.allclose(result.sum(), 100 * u.nm * 4 * u.mm * 2 * u.mm)
 
 
+@pytest.mark.parametrize("y_first", [False, True])
+@pytest.mark.parametrize("axis_reversed", [None, "w", "x", "y"])
+def test_volume_cell_seam(y_first: bool, axis_reversed: None | str):
+    # a grid of longitudes which wraps from 350 back to 0, so that the one
+    # line of cells across the seam outweighs all of the others
+    longitude = np.concatenate([np.arange(300, 351, 10), np.arange(0, 61, 10)])
+    x = na.ScalarArray(longitude, axes="x") * u.deg
+    y = na.linspace(-30, 30, axis="y", num=7) * u.deg
+    shape = dict(y=7, x=13) if y_first else dict(x=13, y=7)
+    array = na.SpectralPositionalVectorArray(
+        wavelength=na.linspace(500, 600, axis="w", num=3) * u.nm,
+        position=na.Cartesian2dVectorArray(
+            x=na.broadcast_to(x, shape),
+            y=na.broadcast_to(y, shape),
+        ),
+    )
+
+    # the volume of the voxels along "x", which is negative across the seam
+    expected = np.full(12, 5000)
+    expected[5] = -175000
+    expected = na.ScalarArray(expected, axes="x") * u.nm * u.deg**2
+
+    # the same grid, running the other way along one of its axes
+    if axis_reversed is not None:
+        reverse = {axis_reversed: slice(None, None, -1)}
+        array = array[reverse]
+        expected = expected[reverse]
+
+    result = array.volume_cell(("w", "x", "y"))
+
+    assert np.allclose(result, expected)
+
+
 @pytest.mark.parametrize("array", _spectral_positional_arrays())
 class TestSpectralPositionalVectorArray(
     AbstractTestAbstractSpectralPositionalVectorArray,
