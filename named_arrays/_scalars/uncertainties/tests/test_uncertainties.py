@@ -2048,3 +2048,58 @@ def test_function_setitem_failure():
     assert function.inputs is inputs
     assert function.outputs is outputs
     assert np.all(function.outputs == nominal)
+
+
+@pytest.mark.parametrize("method", ["to", "to_value"])
+def test_uncertain_scalar_conversion_equivalencies(method):
+    nominal = 500 * u.nm
+    distribution = np.array([500., 510.]) * u.nm
+    array = na.UncertainScalarArray(
+        nominal=nominal,
+        distribution=na.ScalarArray(distribution, axes="_distribution"),
+    )
+    equivalencies = u.spectral()
+    expected = [
+        getattr(quantity, method)(u.eV, equivalencies=equivalencies)
+        for quantity in (nominal, distribution)
+    ]
+
+    result = getattr(array, method)(u.eV, equivalencies=equivalencies)
+
+    assert isinstance(result, na.UncertainScalarArray)
+    assert result.nominal.axes == ()
+    assert result.distribution.axes == ("_distribution",)
+    assert result.num_distribution == array.num_distribution
+    for actual, desired in zip((result.nominal, result.distribution), expected):
+        if method == "to":
+            assert actual.unit == u.eV
+            np.testing.assert_allclose(actual.ndarray.value, desired.value)
+        else:
+            assert actual.unit is None
+            np.testing.assert_allclose(actual.ndarray, desired)
+    assert array.nominal.unit == u.nm
+    assert array.distribution.unit == u.nm
+    np.testing.assert_array_equal(array.nominal.value, 500)
+    np.testing.assert_array_equal(array.distribution.ndarray.value, [500, 510])
+
+
+@pytest.mark.parametrize("copy", [False, True])
+def test_uncertain_scalar_conversion_copy(copy):
+    array = na.UncertainScalarArray(
+        nominal=na.ScalarArray(np.array([500., 510.]) * u.nm, axes="x"),
+        distribution=na.ScalarArray(
+            np.array([[499., 501.], [509., 511.]]) * u.nm,
+            axes=("x", "_distribution"),
+        ),
+    )
+
+    result = array.to(u.nm, copy=copy)
+
+    for actual, original in zip(
+        (result.nominal, result.distribution),
+        (array.nominal, array.distribution),
+    ):
+        assert actual.axes == original.axes
+        assert actual.unit == original.unit
+        np.testing.assert_array_equal(actual.ndarray.value, original.ndarray.value)
+        assert np.shares_memory(actual.ndarray.value, original.ndarray.value) == (not copy)
