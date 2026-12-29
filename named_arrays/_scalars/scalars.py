@@ -215,7 +215,8 @@ class AbstractScalar(
             if np.all(x1 == 0) or np.all(x2 == 0):
                 unit_1 = na.unit(x1, unit_dimensionless=1)
                 unit_2 = na.unit(x2, unit_dimensionless=1)
-                return 0 * unit_1 * unit_2
+                shape = na.broadcast_shapes(na.shape(x1), na.shape(x2))
+                return na.broadcast_to(0 * unit_1 * unit_2, shape)
 
         return np.multiply(
             x1,
