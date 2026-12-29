@@ -528,7 +528,11 @@ class AbstractUncertainScalarArray(
                 equivalencies=equivalencies,
                 copy=copy,
             ),
-            distribution=self.distribution.to(unit),
+            distribution=self.distribution.to(
+                unit=unit,
+                equivalencies=equivalencies,
+                copy=copy,
+            ),
         )
 
     def to_value(
@@ -541,7 +545,10 @@ class AbstractUncertainScalarArray(
                 unit=unit,
                 equivalencies=equivalencies,
             ),
-            distribution=self.distribution.to_value(unit),
+            distribution=self.distribution.to_value(
+                unit=unit,
+                equivalencies=equivalencies,
+            ),
         )
 
     def add_axes(self, axes: str | Sequence[str]) -> UncertainScalarArray:
