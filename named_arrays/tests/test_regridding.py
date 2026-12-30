@@ -1106,6 +1106,52 @@ def test_transpose_weights_conservative_average(
         assert np.allclose(result[dict(x=8, y=8)], 1, atol=1e-3)
 
 
+def test_transpose_weights_conservative_average_one_interval() -> None:
+    """One interval to average over can be used for every element of the output."""
+    weights_input = 1 + na.random.uniform(0, 1, shape_random=dict(bin=5), seed=4)
+    kwargs = kwargs_moving | dict(
+        coordinates_input=grid_moving[dict(bin=slice(None, 2))],
+        coordinates_output=grid_lattice + na.linspace(0, 1, axis="bin", num=5),
+        weights_input=weights_input,
+        axis_average="bin",
+    )
+    weights = na.regridding.weights(**kwargs, method="conservative")
+    assert weights[0].shape == dict(channel=2, bin=5)
+    assert weights[1] == dict(channel=2, bin=5, x=16, y=16)
+    assert weights[2] == dict(channel=2, bin=5, x_new=24, y_new=22)
+
+    transposed = na.regridding.transpose_weights_conservative(weights, **kwargs)
+    assert transposed[1] == weights[2]
+    assert transposed[2] == weights[1]
+
+    # a uniform scene comes back as it was, away from its edges
+    uniform = na.regridding.regrid_from_weights(
+        *weights,
+        values_input=na.ScalarArray.ones(weights[1]),
+    )
+    result = na.regridding.regrid_from_weights(*transposed, values_input=uniform)
+    assert np.allclose(result[dict(x=8, y=8)], 1, atol=1e-3)
+
+
+@pytest.mark.parametrize("axis_average", [None, "bin"])
+def test_weights_lattice_stored_order(axis_average: None | str) -> None:
+    """A lattice is the same grid whichever order its axes are stored in."""
+    shape = grid_lattice.shape
+    flipped = grid_lattice.broadcast_to({a: shape[a] for a in reversed(shape)})
+    assert tuple(flipped.shape) == axis_rotated[::-1]
+
+    kwargs = kwargs_moving | dict(method="conservative", axis_average=axis_average)
+    if axis_average is None:
+        kwargs["coordinates_input"] = grid_moving[dict(bin=slice(None, ~0))]
+
+    expected = na.regridding.regrid(**kwargs, values_input=values_moving)
+    result = na.regridding.regrid(
+        **kwargs | dict(coordinates_output=flipped),
+        values_input=values_moving,
+    )
+    assert np.all(result == expected)
+
+
 @pytest.mark.parametrize(
     argnames="kwargs,match",
     argvalues=[

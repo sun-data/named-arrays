@@ -269,7 +269,8 @@ def weights(
         interval.
 
         This needs the ``conservative`` method, two resampled axes, and the
-        output grid to be a uniform, axis-aligned lattice.
+        output grid to be a uniform, axis-aligned lattice, whose first
+        component changes along the first axis of `axis_output`.
         See :func:`regridding.weights` for the details.
 
     See Also

@@ -982,6 +982,30 @@ def _shape_averaged(
     return shape | {axis_average: shape[axis_average] - 1}
 
 
+def _shape_ordered(
+    shape: dict[str, int],
+    axis: Sequence[str],
+) -> dict[str, int]:
+    """
+    A shape with the given axes in the order they are given in, in the places
+    which those axes have between them, and the other axes left where they are.
+
+    The resampled axes of an output grid are given to :mod:`regridding` in the
+    order they are stored in, and it only takes a grid for a lattice if its
+    first component changes along the first of them.
+
+    Parameters
+    ----------
+    shape
+        The shape to arrange.
+    axis
+        The axes to put in order.
+    """
+    ordered = iter(axis)
+    axes = [next(ordered) if a in axis else a for a in shape]
+    return {a: shape[a] for a in axes}
+
+
 @_implements(na.regridding.weights)
 def regridding_weights(
     coordinates_input: na.AbstractVectorArray,
@@ -1063,6 +1087,7 @@ def regridding_weights(
     edges = {a: shape_input[a] for a in shape_input if a == axis_average}
     shape_input = na.broadcast_shapes(shape_orthogonal | edges, shape_input)
     shape_output = na.broadcast_shapes(shape_orthogonal, shape_output)
+    shape_output = _shape_ordered(shape_output, axis_output)
 
     coordinates_input = coordinates_input.broadcast_to(shape_input)
     coordinates_output = coordinates_output.broadcast_to(shape_output)
@@ -1097,7 +1122,12 @@ def regridding_weights(
 
     result = na.ScalarArray(result, tuple(shape_orthogonal))
 
-    shape_input = dict(zip(shape_input, _shape_input))
+    # the grid can have one element along an axis which the weights have
+    # several along, which is one interval along the axis which is averaged
+    shape_input = na.broadcast_shapes(
+        shape_orthogonal,
+        dict(zip(shape_input, _shape_input)),
+    )
     shape_output = dict(zip(shape_output, _shape_output))
 
     return result, shape_input, shape_output
@@ -1210,6 +1240,7 @@ def regridding_transpose_weights_conservative(
     edges = {a: shape_input[a] for a in shape_input if a == axis_average}
     shape_input = na.broadcast_shapes(shape_orthogonal | edges, shape_input)
     shape_output = na.broadcast_shapes(shape_orthogonal, shape_output)
+    shape_output = _shape_ordered(shape_output, axis_output)
 
     weights = weights.broadcast_to(shape_orthogonal)
 
