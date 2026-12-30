@@ -990,3 +990,197 @@ def test_convolve_weights_device_cuda(
     device = na.ScalarArray(np.asarray(device.ndarray.copy_to_host()), axes=device.axes)
     expected = _convolve_reference(_image(weights_rotated), kernel, axis_kernel)
     assert np.allclose(device, expected, rtol=1e-10, atol=1e-12)
+
+
+velocity = na.ScalarArray(np.array([0, 1, 1.5, 3]), axes="bin")
+"""The edges of three bins of different widths, which move `grid_moving`."""
+
+grid_moving = na.Cartesian2dVectorArray(
+    x=0.5 * grid_rotated.x + velocity - 0.2,
+    y=0.5 * grid_rotated.y + 0.05 * grid_rotated.x * velocity,
+)
+"""
+The grids of `grid_rotated`, at half the size, moving across `grid_lattice` by
+a different distance in each bin without leaving it.
+"""
+
+kwargs_moving = dict(
+    coordinates_input=grid_moving,
+    coordinates_output=grid_lattice,
+    axis_input=("x", "y"),
+    axis_output=axis_rotated,
+)
+"""The grids of the tests of averaging, with their resampled axes."""
+
+values_moving = na.random.uniform(
+    low=0,
+    high=1,
+    shape_random=dict(channel=2, bin=3, x=16, y=16),
+    seed=1,
+)
+
+
+def test_weights_average() -> None:
+    """
+    The weights averaged along an axis are close to the average of the
+    weights in between its elements.
+    """
+    weights, shape_input, shape_output = na.regridding.weights(
+        **kwargs_moving,
+        method="conservative",
+        axis_average="bin",
+    )
+    assert weights.shape == dict(channel=2, bin=3)
+    assert shape_input == dict(channel=2, bin=3, x=16, y=16)
+    assert shape_output == dict(channel=2, bin=3, x_new=24, y_new=22)
+
+    result = na.regridding.regrid_from_weights(
+        weights,
+        shape_input,
+        shape_output,
+        values_input=values_moving,
+    )
+    assert result.shape == dict(channel=2, bin=3, x_new=24, y_new=22)
+
+    lower = grid_moving[dict(bin=slice(None, ~0))]
+    upper = grid_moving[dict(bin=slice(1, None))]
+    t = (na.arange(0, 20, axis="t") + 0.5) / 20
+    expected = na.regridding.regrid(
+        **kwargs_moving | dict(coordinates_input=lower + t * (upper - lower)),
+        values_input=values_moving,
+        method="conservative",
+    )
+    assert np.allclose(result, expected.mean("t"), atol=0.02)
+
+    # and the same in one step
+    result_regrid = na.regridding.regrid(
+        **kwargs_moving,
+        values_input=values_moving,
+        method="conservative",
+        axis_average="bin",
+    )
+    assert np.all(result_regrid == result)
+
+
+@pytest.mark.parametrize(
+    argnames="coordinates_output",
+    argvalues=[
+        grid_lattice.explicit,
+        grid_lattice + na.ScalarArray(np.array([0, 0.5, 1]), axes="bin"),
+    ],
+)
+@pytest.mark.parametrize(
+    argnames="weights_input",
+    argvalues=[
+        None,
+        1 + na.random.uniform(0, 1, shape_random=dict(x=16, y=16), seed=2),
+        1 + na.random.uniform(0, 1, shape_random=dict(y=16, bin=3), seed=3),
+    ],
+)
+def test_transpose_weights_conservative_average(
+    coordinates_output: na.AbstractCartesian2dVectorArray,
+    weights_input: None | na.AbstractScalar,
+) -> None:
+    """The conservative transpose of averaged weights returns what they gave."""
+    kwargs = kwargs_moving | dict(
+        coordinates_output=coordinates_output,
+        weights_input=weights_input,
+        axis_average="bin",
+    )
+    weights = na.regridding.weights(**kwargs, method="conservative")
+    images = na.regridding.regrid_from_weights(*weights, values_input=values_moving)
+    transposed = na.regridding.transpose_weights_conservative(weights, **kwargs)
+    assert transposed[1] == weights[2]
+    assert transposed[2] == weights[1]
+
+    result = na.regridding.regrid_from_weights(*transposed, values_input=images)
+    assert result.shape == values_moving.shape
+
+    # a uniform scene comes back as it was, away from its edges
+    uniform = na.regridding.regrid_from_weights(
+        *weights,
+        values_input=na.ScalarArray.ones(values_moving.shape),
+    )
+    result = na.regridding.regrid_from_weights(*transposed, values_input=uniform)
+    if weights_input is None:
+        assert np.allclose(result[dict(x=8, y=8)], 1, atol=1e-3)
+
+
+def test_transpose_weights_conservative_average_one_interval() -> None:
+    """One interval to average over can be used for every element of the output."""
+    weights_input = 1 + na.random.uniform(0, 1, shape_random=dict(bin=5), seed=4)
+    kwargs = kwargs_moving | dict(
+        coordinates_input=grid_moving[dict(bin=slice(None, 2))],
+        coordinates_output=grid_lattice + na.linspace(0, 1, axis="bin", num=5),
+        weights_input=weights_input,
+        axis_average="bin",
+    )
+    weights = na.regridding.weights(**kwargs, method="conservative")
+    assert weights[0].shape == dict(channel=2, bin=5)
+    assert weights[1] == dict(channel=2, bin=5, x=16, y=16)
+    assert weights[2] == dict(channel=2, bin=5, x_new=24, y_new=22)
+
+    transposed = na.regridding.transpose_weights_conservative(weights, **kwargs)
+    assert transposed[1] == weights[2]
+    assert transposed[2] == weights[1]
+
+    # a uniform scene comes back as it was, away from its edges
+    uniform = na.regridding.regrid_from_weights(
+        *weights,
+        values_input=na.ScalarArray.ones(weights[1]),
+    )
+    result = na.regridding.regrid_from_weights(*transposed, values_input=uniform)
+    assert np.allclose(result[dict(x=8, y=8)], 1, atol=1e-3)
+
+
+@pytest.mark.parametrize("axis_average", [None, "bin"])
+def test_weights_lattice_stored_order(axis_average: None | str) -> None:
+    """A lattice is the same grid whichever order its axes are stored in."""
+    shape = grid_lattice.shape
+    flipped = grid_lattice.broadcast_to({a: shape[a] for a in reversed(shape)})
+    assert tuple(flipped.shape) == axis_rotated[::-1]
+
+    kwargs = kwargs_moving | dict(method="conservative", axis_average=axis_average)
+    if axis_average is None:
+        kwargs["coordinates_input"] = grid_moving[dict(bin=slice(None, ~0))]
+
+    expected = na.regridding.regrid(**kwargs, values_input=values_moving)
+    result = na.regridding.regrid(
+        **kwargs | dict(coordinates_output=flipped),
+        values_input=values_moving,
+    )
+    assert np.all(result == expected)
+
+
+@pytest.mark.parametrize(
+    argnames="kwargs,match",
+    argvalues=[
+        (dict(axis_average="x"), "not resampled"),
+        (dict(axis_average="missing"), "not resampled"),
+        (dict(axis_average="bin", method="multilinear"), "conservative method"),
+    ],
+)
+def test_weights_average_invalid(kwargs: dict[str, Any], match: str) -> None:
+    """Weights can only be averaged along an axis which is not resampled."""
+    with pytest.raises(ValueError, match=match):
+        na.regridding.weights(**kwargs_moving | dict(method="conservative") | kwargs)
+
+
+def test_weights_average_1d() -> None:
+    """Scalar grids cannot be averaged, since they have one resampled axis."""
+    kwargs = dict(
+        coordinates_input=x + velocity,
+        coordinates_output=x_new,
+        axis_input="x",
+        axis_output="x_new",
+    )
+    with pytest.raises(ValueError, match="two resampled axes"):
+        na.regridding.weights(**kwargs, method="conservative", axis_average="bin")
+
+    weights = na.regridding.weights(**kwargs, method="conservative")
+    with pytest.raises(ValueError, match="two resampled axes"):
+        na.regridding.transpose_weights_conservative(
+            tuple(w[dict(bin=slice(1, None))] if i == 0 else w for i, w in enumerate(weights)),
+            **kwargs,
+            axis_average="bin",
+        )
