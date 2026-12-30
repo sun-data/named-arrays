@@ -299,6 +299,31 @@ def test_volume_cell_seam(y_first: bool, axis_reversed: None | str):
     assert np.allclose(result, expected)
 
 
+@pytest.mark.parametrize("y_first", [False, True])
+def test_volume_cell_infinite(y_first: bool):
+    # a grid which is at infinity outside of a wedge, so that only one voxel
+    # has a finite volume and the three which are infinite outnumber it
+    shape = dict(y=4, x=4) if y_first else dict(x=4, y=4)
+    x = na.broadcast_to(na.linspace(0, 3, axis="x", num=4), shape).explicit
+    y = na.broadcast_to(na.linspace(1, 4, axis="y", num=4), shape).explicit
+    y = y.copy()
+    y[dict(x=slice(None, 2), y=slice(2, None))] = -np.inf
+    y[dict(x=slice(2, None), y=slice(1, None))] = -np.inf
+    array = na.SpectralPositionalVectorArray(
+        wavelength=na.linspace(500, 600, axis="w", num=2) * u.nm,
+        position=na.Cartesian2dVectorArray(x, y) * u.mm,
+    )
+
+    with np.errstate(invalid="ignore"):
+        result = array.volume_cell(("w", "x", "y"))
+
+    finite = np.isfinite(result)
+
+    assert finite.sum() == 1
+    assert np.isinf(result).sum() == 3
+    assert np.allclose(result[finite], 100 * u.nm * u.mm**2)
+
+
 @pytest.mark.parametrize("array", _spectral_positional_arrays())
 class TestSpectralPositionalVectorArray(
     AbstractTestAbstractSpectralPositionalVectorArray,

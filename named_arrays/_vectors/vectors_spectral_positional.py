@@ -124,8 +124,9 @@ class AbstractSpectralPositionalVectorArray(
         axis_volume = tuple(
             a for a in axis_wavelength + axis_position if a in shape_volume
         )
-        num_negative = volume < 0
-        num_positive = volume > 0
+        finite = np.isfinite(volume)
+        num_negative = finite & (volume < 0)
+        num_positive = finite & (volume > 0)
         if axis_volume:
             num_negative = np.sum(num_negative, axis=axis_volume)
             num_positive = np.sum(num_positive, axis=axis_volume)
