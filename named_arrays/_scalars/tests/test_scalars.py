@@ -1940,6 +1940,26 @@ def _gradient_fixture() -> na.ScalarArray:
     return na.ScalarArray(np.arange(20.0).reshape(4, 5), axes=("y", "x"))
 
 
+@pytest.mark.parametrize("reverse", [False, True])
+def test_matmul_zero_preserves_named_axes(reverse: bool):
+    scale = na.ScalarArray([1., 2.] * u.pix / u.nm, axes="field")
+    delta = na.ScalarArray([0.] * u.nm, axes="wavelength")
+    left, right = (delta, scale) if reverse else (scale, delta)
+    result = np.matmul(left, right)
+    expected = np.multiply(left, right)
+    assert result.shape == expected.shape
+    assert result.axes == expected.axes
+    assert result.unit == expected.unit
+    assert np.array_equal(result, expected)
+
+
+def test_matmul_zero_scalar_preserves_other_axes():
+    array = na.ScalarArray(np.arange(3), axes="x")
+    result = na.ScalarArray(0) @ array
+    assert result.shape == array.shape
+    assert np.all(result == 0)
+
+
 def test_gradient_lone_spacing_must_be_constant_along_the_axes():
     """
     A lone spacing stands for every axis only where it is constant along them.
